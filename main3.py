@@ -1,15 +1,18 @@
 
-
-
 import os
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
-
+import statsmodels.api as sm
 from typing import Tuple
 
 
 def Provide_analysis(result):
+    """
+    Quick EDA by cluster:
+      - Bar chart of pair_type counts per cluster
+      - Histogram of Delay per cluster
+    """
     clusters = result['Cluster'].unique()
     for i in clusters:
         result_trim = result[result['Cluster'] == i]
@@ -33,21 +36,24 @@ def Provide_analysis(result):
 
 def calculate_delay_return_impact(result) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """
-    Calculate return impact with respect to delay for each cluster,
-    weighting by normalized Max_Probability for all states paired to a trade.
+    Compute per-row weighted return contribution and aggregate to cluster statistics.
+
+    Per-row:
+      Prob_Norm = Max_Probability / sum(Max_Probability) within the same Time (competing delays)
+      Return_Contribution = (Micro_Price - Price) * Direction * Size * Prob_Norm
+
+    Aggregates per Cluster:
+      mean/median/std of Return_Contribution, count, and mean/median Delay.
 
     Returns:
-        cluster_stats (pd.DataFrame): Summary statistics per cluster
-        df_with_returns (pd.DataFrame): df with added 'Prob_Norm' and 'Return_Contribution'
+        (cluster_stats, df_with_contrib)
     """
     df = result.copy()
-    # Normalize Max_Probability per Time_stamp
+    
     df['Prob_Norm'] = df.groupby('Time')['Max_Probability'].transform(lambda x: x / x.sum())
 
-    # Per-pair return contribution
     df['Return_Contribution'] = (df['Micro_Price'] - df['Price']) * df['Direction'] * df['Size'] * df['Prob_Norm']
 
-    # Aggregate results per cluster
     cluster_stats = df.groupby('Cluster').agg(
         Mean_Return_Impact = ('Return_Contribution', 'mean'),
         Median_Return_Impact = ('Return_Contribution', 'median'),
@@ -60,23 +66,29 @@ def calculate_delay_return_impact(result) -> Tuple[pd.DataFrame, pd.DataFrame]:
     return cluster_stats, df
 
 def display_delay_return_figures(df: pd.DataFrame, outdir: str = "./delay_return_figures"):
+    
     """
-    Generates and saves figures that visualize delay vs. return impact per cluster.
-    Also displays them inline where possible and returns file paths.
+    Generates and saves:
+      - cluster_return_impact_summary.csv
+      - bar: Mean Return Impact by Cluster
+      - scatter: Delay vs Return Contribution (sampled)
+      - boxplot: Return Contribution by Cluster
+      - histograms: one per cluster
+      - per_trade_weighted_return.csv
+
     """
     
-    # Compute core stats + return series
     cluster_stats, df = calculate_delay_return_impact(df)
 
-    # 1) Show cluster summary as a table to the user
+    
     print("\nCluster Return Impact Summary:\n", cluster_stats)
     cluster_stats.to_csv("cluster_return_impact_summary.csv", index=False)
 
-    # Save the table for download
+    
     table_path = os.path.join(outdir, "cluster_return_impact_summary.csv")
     cluster_stats.to_csv(table_path, index=False)
 
-    # 2) Bar chart: mean return impact per cluster
+    
     plt.figure()
     plt.bar(cluster_stats['Cluster'].astype(str), cluster_stats['Mean_Return_Impact'])
     plt.title("Mean Return Impact by Cluster")
@@ -87,9 +99,9 @@ def display_delay_return_figures(df: pd.DataFrame, outdir: str = "./delay_return
     plt.savefig(bar_path, dpi=150)
     plt.show()
 
-    # 3) Scatter: Delay vs Return_Contribution (all clusters)
+    
     plt.figure()
-    # Subsample if too large for plotting performance
+    
     df_scatter = df[['Delay', 'Return_Contribution', 'Cluster']].dropna()
     if len(df_scatter) > 100_000:
         df_scatter = df_scatter.sample(100_000, random_state=42)
@@ -102,9 +114,9 @@ def display_delay_return_figures(df: pd.DataFrame, outdir: str = "./delay_return
     plt.savefig(scatter_path, dpi=150)
     plt.show()
 
-    # 4) Boxplot of Return_Contribution by Cluster
+    
     plt.figure()
-    # Ensure clusters sorted
+    
     clusters_sorted = sorted(df['Cluster'].dropna().unique())
     data_by_cluster = [df[df['Cluster'] == c]['Return_Contribution'].dropna().values for c in clusters_sorted]
     plt.boxplot(data_by_cluster, labels=[str(c) for c in clusters_sorted], showfliers=False)
@@ -117,7 +129,7 @@ def display_delay_return_figures(df: pd.DataFrame, outdir: str = "./delay_return
     plt.savefig(box_path, dpi=150)
     plt.show()
 
-    # 5) Per-cluster histogram of Return_Contribution
+    
     histogram_paths = []
     for c in clusters_sorted:
         plt.figure()
@@ -133,8 +145,7 @@ def display_delay_return_figures(df: pd.DataFrame, outdir: str = "./delay_return
         plt.savefig(hpath, dpi=150)
         plt.show()
         histogram_paths.append(hpath)
-        # 6) Save a per-trade aggregated view (optional, useful for robustness checks)
-    # Sum weighted return contribution per Order_ID (across all paired states)
+        
     per_trade = df.groupby(['Order_ID', 'Cluster'], as_index=False).agg(
         Weighted_Return=('Return_Contribution', 'sum'),
         Delay=('Delay', 'mean')
@@ -142,7 +153,7 @@ def display_delay_return_figures(df: pd.DataFrame, outdir: str = "./delay_return
     per_trade_path = os.path.join(outdir, "per_trade_weighted_return.csv")
     per_trade.to_csv(per_trade_path, index=False)
 
-    # Display the per-trade table as well (smaller than full df)
+    
     
     print("\nPer-Trade Weighted Return (by Cluster)\n", per_trade.head(20))
     cluster_stats.to_csv("Per-Trade.csv", index=False)
@@ -156,15 +167,19 @@ def display_delay_return_figures(df: pd.DataFrame, outdir: str = "./delay_return
     }
 
 
-import statsmodels.api as sm
+
 
 def regression_return_vs_delay(df: pd.DataFrame, outdir: str = "./delay_return_figures"):
     """
-    Run linear regression of Return_Contribution vs Delay for each cluster.
-    Saves regression summaries to text files and returns paths.
-    """
+    For each cluster, regress Return_Contribution ~ const + Delay (OLS) and save the text summary.
 
-    # Compute core stats + return series
+    Args:
+        df: DataFrame compatible with calculate_delay_return_impact (will recompute contributions).
+        outdir: directory to save regression .txt files.
+
+    Output:
+        The details of regression.
+    """
     cluster_stats, df = calculate_delay_return_impact(df)
 
     os.makedirs(outdir, exist_ok=True)
@@ -175,15 +190,15 @@ def regression_return_vs_delay(df: pd.DataFrame, outdir: str = "./delay_return_f
     for c in clusters:
         sub = df[df['Cluster'] == c][['Delay', 'Return_Contribution']].dropna()
         if len(sub) < 10:
-            continue  # Not enough data to run regression
+            continue  
         
-        X = sm.add_constant(sub['Delay'])  # add intercept
+        X = sm.add_constant(sub['Delay'])  
         y = sub['Return_Contribution']
 
         model = sm.OLS(y, X).fit()
         summary_str = model.summary().as_text()
 
-        # Save summary
+        
         fname = os.path.join(outdir, f"regression_return_vs_delay_cluster_{c}.txt")
         with open(fname, "w") as f:
             f.write(summary_str)
@@ -191,8 +206,6 @@ def regression_return_vs_delay(df: pd.DataFrame, outdir: str = "./delay_return_f
 
     return results_paths
 
-
-# Example: run if df is available
 
 
 result = pd.read_csv('processed_data/temp_data.csv',index_col=0)
