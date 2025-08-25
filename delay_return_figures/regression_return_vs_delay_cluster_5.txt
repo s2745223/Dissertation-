@@ -1,0 +1,25 @@
+                             OLS Regression Results                            
+===============================================================================
+Dep. Variable:     Return_Contribution   R-squared:                       0.000
+Model:                             OLS   Adj. R-squared:                  0.000
+Method:                  Least Squares   F-statistic:                     9.036
+Date:                 Sat, 16 Aug 2025   Prob (F-statistic):            0.00265
+Time:                         12:37:50   Log-Likelihood:            -2.8537e+05
+No. Observations:                28322   AIC:                         5.707e+05
+Df Residuals:                    28320   BIC:                         5.708e+05
+Df Model:                            1                                         
+Covariance Type:             nonrobust                                         
+==============================================================================
+                 coef    std err          t      P>|t|      [0.025      0.975]
+------------------------------------------------------------------------------
+const         37.8392     37.861      0.999      0.318     -36.370     112.048
+Delay        209.0231     69.534      3.006      0.003      72.734     345.312
+==============================================================================
+Omnibus:                     9786.902   Durbin-Watson:                   0.965
+Prob(Omnibus):                  0.000   Jarque-Bera (JB):          2439035.859
+Skew:                           0.385   Prob(JB):                         0.00
+Kurtosis:                      48.456   Cond. No.                         2.18
+==============================================================================
+
+Notes:
+[1] Standard Errors assume that the covariance matrix of the errors is correctly specified.

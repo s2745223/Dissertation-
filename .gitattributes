@@ -1,0 +1,7 @@
+processed_data/* filter=lfs diff=lfs merge=lfs -text
+LOBSTER_SampleFile_AAPL_2012-06-21_10/* filter=lfs diff=lfs merge=lfs -text
+processed_data/temp_data.csv filter=lfs diff=lfs merge=lfs -text
+processed_data/state_data.csv filter=lfs diff=lfs merge=lfs -text
+LOBSTER_SampleFile_AAPL_2012-06-21_10/AAPL_2012-06-21_34200000_57600000_orderbook_10.csv filter=lfs diff=lfs merge=lfs -text
+LOBSTER_SampleFile_AAPL_2012-06-21_10/AAPL_2012-06-21_34200000_57600000_message_10.csv filter=lfs diff=lfs merge=lfs -text
+processed_data/action_data.csv filter=lfs diff=lfs merge=lfs -text
